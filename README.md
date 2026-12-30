@@ -1,312 +1,126 @@
 *This project has been created as part of the 42 curriculum by chan, mkim2.*
 
-# Minishell
+# minishell
 
-## Description
+C로 구현한 작은 Unix 셸입니다. 명령어 한 줄을 읽어 토큰으로 나누고, 명령 구조로 바꾼 뒤, `fork`, `execve`, `pipe`, `dup2`로 실행합니다. `bash`의 기본 동작을 기준으로 만들었습니다.
 
-Minishell is a simplified reimplementation of a Unix shell, built as a 42 School
-project. The goal is to understand, from the ground up, how a shell like `bash`
-actually works: how it reads a command line, interprets it, and turns it into
-running processes by talking directly to the kernel.
+- **과정:** 42경산 본과정 과제
+- **인원:** 2명
+- **언어 및 라이브러리:** C, GNU Readline
+- **핵심 주제:** 프로세스 생성과 종료 상태, 파일 디스크립터, 파이프, 시그널
 
-The project is split into two cooperating parts:
+## 역할
 
-- **Parsing** (lexer, parser, syntax checking, variable expansion) — turns the
-  raw text the user types into a structured representation of the command(s).
-- **Execution** (process management, redirections, pipes, builtins, signals) —
-  takes that structured representation and actually runs it, using `fork`,
-  `execve`, `pipe`, `dup2` and related system calls.
+| 담당 | 구현 범위 |
+|---|---|
+| **Minsu Kim (mkim2)** | 실행부: 외부 명령 실행, `PATH` 탐색, 파이프라인, 리다이렉션, heredoc, 내장 명령어 7개, 시그널 |
+| chan | 파싱부: 렉서, 파서, 문법 검사, 변수 확장 |
 
-Minishell implements a REPL (Read–Eval–Print–Loop): it repeatedly reads a line
-with `readline`, parses and expands it, executes it (as a builtin or as an
-external program found via `PATH` or a relative/absolute path), and loops back
-to read the next line — while behaving like `bash` for the features covered by
-the subject.
+`executor.c`, `pipe.c`, `heredoc.c`, `heredoc_utils.c`는 mkim2가 작성한 뒤 chan이 함께 수정했습니다.
 
-### What Minishell implements
+## 주요 기능
 
-- A REPL loop with `readline` and command history (history is not updated
-  during heredoc input, per the subject).
-- A lexer/parser that tokenizes the input, builds one or more command
-  structures (linked by pipes), and checks basic syntax errors.
-- Single (`'`) and double (`"`) quote handling: single quotes suppress all
-  interpretation of their content; double quotes suppress all interpretation
-  except `$` (variable expansion).
-- Environment variable expansion (`$VAR`) and exit-status expansion (`$?`).
-- Redirections: `<` (input), `>` (output, truncate), `>>` (output, append),
-  and `<<` (heredoc, reads until a line matching the delimiter is seen).
-- Pipes (`|`), connecting the output of each command in a pipeline to the
-  input of the next, for any number of chained commands.
-- Execution of external programs, found either via the `PATH` environment
-  variable or via a relative/absolute path containing `/`.
-- Seven builtins, implemented to run without forking when they are not part
-  of a pipeline (since they must mutate the shell's own state):
-  `echo` (with `-n`), `cd` (relative or absolute path only), `pwd`, `export`,
-  `unset`, `env`, and `exit`.
-- Signal handling matching `bash`'s interactive behavior:
-  - `Ctrl-C` (`SIGINT`): prints a new prompt on a new line.
-  - `Ctrl-D` (`EOF`): exits the shell.
-  - `Ctrl-\` (`SIGQUIT`): does nothing at the prompt (and behaves like `bash`
-    while a foreground command is running).
-- Correct `$?` tracking, including after signals (e.g. `130` after `SIGINT`).
+- 외부 명령 실행: `PATH` 탐색, 절대 경로, 상대 경로
+- 여러 명령을 잇는 파이프 `|`
+- 리다이렉션 `<`, `>`, `>>`와 heredoc `<<`
+- 작은따옴표와 큰따옴표, 환경 변수 `$VAR`, 직전 종료 상태 `$?`
+- 내장 명령어: `echo -n`, `cd`, `pwd`, `export`, `unset`, `env`, `exit`
+- 시그널: `Ctrl-C`, `Ctrl-D`, `Ctrl-\`
+- 명령 히스토리
 
-This project intentionally does **not** implement features outside the 42
-subject's scope, such as `&&`/`||`, wildcards, or command substitution.
+## 빌드와 실행
 
----
-
-## Instructions
-
-### Compilation
+GNU Readline 개발 패키지가 필요합니다. Ubuntu에서는 `sudo apt install libreadline-dev`로 설치합니다.
 
 ```bash
 make
-```
-
-Other available targets:
-
-```bash
-make clean   # remove object files
-make fclean  # remove object files and the minishell binary
-make re      # fclean + rebuild from scratch
-```
-
-The project links against `readline` (`-lreadline`), which must be available
-on the system.
-
-### Execution
-
-```bash
 ./minishell
 ```
 
-You will get a `minishell$` prompt, similar to `bash`.
-
----
-
-## Usage Examples
-
-### Simple commands
-
-```bash
-minishell$ /bin/ls
-Makefile  includes  srcs  minishell
-
-minishell$ ls -l
-total 12
-drwxr-xr-x  2 user user 4096 srcs
-...
-
-minishell$ ./minishell
-minishell$ exit
-```
-
-Commands are resolved either via `PATH` (`ls`) or directly when a `/` is
-present (`/bin/ls`, `./minishell`), including relative paths (`../a.out`).
-
-### Builtins
-
-**`echo` (with `-n`)**
-```bash
-minishell$ echo hello world
-hello world
-minishell$ echo -n hello
-helloishell$ echo $?
-0
-```
-
-**`pwd` / `cd`**
-```bash
-minishell$ pwd
-/home/mkim2/minishell
-minishell$ cd /tmp
-minishell$ pwd
-/tmp
-minishell$ cd ..
-minishell$ pwd
-/
-minishell$ cd nonexistent_dir
-minishell: cd: nonexistent_dir: No such file or directory
-```
-
-**`export` / `unset` / `env`**
-```bash
-minishell$ export MY_VAR=hello
-minishell$ echo $MY_VAR
-hello
-minishell$ export
-declare -x MY_VAR="hello"
-declare -x PATH="/usr/bin:/bin"
-...
-minishell$ unset MY_VAR
-minishell$ echo $MY_VAR
-
-minishell$ env
-PATH=/usr/bin:/bin
-HOME=/home/mkim2
-...
-```
-
-**`exit`**
-```bash
-minishell$ exit 42
-exit
-$ echo $?
-42
-```
-
-### Redirections
-
-```bash
-minishell$ echo hello > out.txt
-minishell$ cat < out.txt
-hello
-
-minishell$ echo world >> out.txt
-minishell$ cat < out.txt
-hello
-world
-
-minishell$ cat << EOF
-> first line
-> second line
-> EOF
-first line
-second line
-```
-
-### Pipes
-
-```bash
-minishell$ ls | wc -l
-9
-
-minishell$ cat out.txt | grep hello
-hello
-
-minishell$ ls | grep .c | sort | wc -l
-6
-
-minishell$ ls nonexistent_file | wc -l
-ls: cannot access 'nonexistent_file': No such file or directory
-0
-```
-
-The final `$?` of a pipeline reflects the **last** command in the chain, as
-in `bash`.
-
-### Quotes and variable expansion
-
-```bash
-minishell$ echo 'hello $USER and | pipes are ignored'
-hello $USER and | pipes are ignored
-
-minishell$ echo "hello $USER"
-hello mkim2
-
-minishell$ echo "spaces   and ; semicolons stay literal"
-spaces   and ; semicolons stay literal
-```
-
-### Exit status (`$?`)
-
-```bash
-minishell$ /bin/ls /nonexistent
-ls: cannot access '/nonexistent': No such file or directory
-minishell$ echo $?
+```text
+minishell$ echo hello world | cat | wc -w
 2
-
-minishell$ echo hi
-hi
+minishell$ cat << EOF
+> home: $HOME
+> EOF
+home: /home/user
+minishell$ nosuch
+minishell: nosuch: command not found
 minishell$ echo $?
-0
+127
 ```
 
-### Signals (interactive behavior, matching `bash`)
+## 동작 흐름
 
-```bash
-minishell$ sleep 100
-^C
-minishell$ echo $?
-130
-
-minishell$ cat
-(Ctrl-D on an empty line)
-minishell$
-
-minishell$
-(Ctrl-\ at an empty prompt: nothing happens)
+```mermaid
+flowchart LR
+    A[readline] --> B[렉서]
+    B --> C[문법 검사]
+    C --> D[변수 확장]
+    D --> E[파서]
+    E --> F{명령이 2개 이상?}
+    F -- 예 --> G[파이프라인<br/>명령마다 fork]
+    F -- 아니요 --> H{내장 명령어?}
+    H -- 예 --> I[셸 프로세스에서 실행]
+    H -- 아니요 --> J[fork 후 execve]
 ```
 
----
+파서는 입력을 `t_cmd` 연결 리스트로 만듭니다. 노드 하나가 명령 하나이고, 실행부는 이 구조만 보고 동작합니다.
 
-## Project Structure
+## 구현하면서 중요했던 점
 
-### Parsing (`srcs/lexer`, `srcs/parser`, `srcs/syntax`, `srcs/expand`)
+### 1. 파이프의 쓰기 쪽 fd 닫기
 
-- **Lexer** — splits the raw input line into tokens (words, pipes,
-  redirection operators), tracking quote type per token.
-- **Parser** — walks the token list and builds one `t_cmd` per command
-  (connected via a linked list when pipes are present), filling in `argv`,
-  redirection targets, and heredoc information.
-- **Syntax Checker** — detects invalid pipe placement, invalid redirection
-  syntax, and unclosed quotes before execution is attempted.
-- **Expander** — replaces `$VAR` and `$?` with their values, respecting quote
-  rules (no expansion inside single quotes).
+파이프를 읽는 프로세스는 쓰기 쪽 fd가 **모든 프로세스에서** 닫혀야 EOF를 받습니다. 한 곳이라도 열려 있으면 `cat`이나 `wc` 같은 명령이 입력을 계속 기다려 셸이 멈춥니다.
 
-### Execution (`srcs/executor`, `srcs/builtin`, `srcs/signals`, `srcs/utils`)
+- 부모는 자식을 만든 직후 쓰기 쪽 `fd[1]`을 닫고, 읽기 쪽 `fd[0]`만 다음 명령에 넘깁니다. 다 쓴 이전 읽기 쪽 fd도 닫습니다. (`fork_one_cmd`, `srcs/executor/pipe.c`)
+- 자식은 `dup2`로 표준 입출력에 연결한 뒤 원본 fd를 닫습니다. (`connect_pipes`, `srcs/executor/pipe_child.c`)
 
-- **`executor.c` / `executor_utils.c`** — routes a parsed command to a single-
-  command or pipeline execution path; runs the fork/execve/wait cycle for
-  external commands; decides whether a builtin runs in the parent or in a
-  forked child.
-- **`path.c` / `path_utils.c`** — resolves a command name to an executable
-  path, either by searching `PATH` (split on `:`, first match wins) or by
-  using the path directly when it contains a `/`.
-- **`pipe.c` / `pipe_child.c`** — implements multi-command pipelines: creates
-  a pipe per adjacent pair of commands, forks one child per command, and
-  connects each child's stdin/stdout to the correct pipe ends, closing every
-  fd that isn't needed so that EOF propagates correctly.
-- **`redirection.c`** — applies `<`, `>`, `>>` and heredoc redirections via
-  `open`/`dup2` before a command runs.
-- **`heredoc.c` / `heredoc_utils.c`** — reads heredoc input in a dedicated
-  child process (so it can be cancelled with `Ctrl-C` without killing the
-  shell) and feeds it to the command through a pipe.
-- **`builtin/`** — implementations of `echo`, `cd`, `pwd`, `export`, `unset`,
-  `env`, and `exit`, plus the environment-array helpers (`env_tools.c`) they
-  share.
-- **`signals/signals.c`** — installs the shell's `SIGINT`/`SIGQUIT` handlers
-  for interactive mode, and the default handlers used inside child processes.
-- **`utils/`** — shared helpers (string utilities, output helpers, cleanup on
-  exit) used by both parsing and execution code.
+모든 자식을 만든 다음 한꺼번에 `wait`하므로 명령들이 동시에 실행됩니다. `yes | head -1`처럼 앞 명령이 끝없이 출력하는 경우도 정상 종료합니다. `$?`에는 마지막 명령의 종료 상태를 저장합니다.
 
----
+### 2. 내장 명령어를 실행하는 위치
 
-## Resources
+`cd`나 `export`를 자식 프로세스에서 실행하면 바뀐 디렉터리와 환경 변수가 자식과 함께 사라집니다. 그래서 단독으로 쓴 내장 명령어는 셸 프로세스에서 직접 실행합니다. 이때 리다이렉션이 셸의 입출력까지 바꾸지 않도록, 표준 입출력을 `dup`으로 저장했다가 실행 후 되돌립니다. (`run_builtin_in_parent`, `srcs/executor/executor_utils.c`)
 
-### References
+### 3. heredoc 취소
 
-- Linux manual pages: `fork(2)`, `execve(2)`, `pipe(2)`, `dup2(2)`,
-  `waitpid(2)`, `open(2)`, `signal(7)`, `sigaction(2)`
-- [Lexical analysis — Wikipedia](https://en.wikipedia.org/wiki/Lexical_analysis)
-- The 42 `minishell` subject and evaluation sheet (provided by 42)
+heredoc 입력은 별도의 자식 프로세스가 받아 파이프로 넘깁니다. 입력 중에 `Ctrl-C`를 누르면 자식만 종료되고, 셸은 `$?`를 130으로 저장한 뒤 프롬프트로 돌아옵니다. (`fill_heredoc_pipe`, `srcs/executor/heredoc.c`)
 
-### AI Usage
+### 4. 상황에 따른 시그널 처리
 
-AI assistance was used differently for each part of the project:
+| 상황 | `Ctrl-C` | `Ctrl-\` |
+|---|---|---|
+| 프롬프트 | 새 줄에 프롬프트 표시, `$?` = 130 | 무시 |
+| 명령 실행 중 | 자식만 종료, `$?` = 130 | 자식만 종료, `$?` = 131 |
+| heredoc 입력 중 | 입력 취소, `$?` = 130 | 무시 |
 
-**Parsing part** — ChatGPT was used to help organize the explanation of the
-lexer/parser/syntax/expansion design and to improve the clarity of technical
-descriptions.
+명령을 실행하는 동안 부모는 시그널을 무시하고, 자식은 기본 동작으로 되돌립니다. (`srcs/signals/signals.c`)
 
-**Execution part** — Claude (Anthropic) was used as a tutor throughout the
-implementation and debugging of the execution logic, specifically for:
+## 폴더 구조
 
-- Building a step-by-step conceptual understanding of `fork`, `execve`,
-  `wait`, `dup2`, and pipe mechanics (including hands-on experiments to
-  observe process isolation, fd inheritance, and why file descriptors must be
-  closed for `EOF` to propagate correctly in a pipeline).
-- Cross-checking observed shell behavior (redirections, quoting, `$?`,
-  `PATH` resolution, builtin option handling) against real `bash` output to
-  confirm which differences were bugs versus expected/allowed deviations.
-- Drafting this README.
+```text
+includes/minishell.h   공용 구조체와 함수 선언
+srcs/
+├── main.c             입력을 읽고 실행하는 반복문
+├── lexer/             토큰 분리, 따옴표 처리
+├── syntax/            파이프, 리다이렉션, 따옴표 문법 검사
+├── expand/            $VAR, $? 확장
+├── parser/            토큰을 t_cmd 리스트로 변환
+├── executor/          실행, 파이프, 리다이렉션, heredoc, PATH 탐색
+├── builtin/           내장 명령어와 환경 변수 관리
+├── signals/           시그널 설정
+└── utils/             문자열 함수와 메모리 정리
+```
+
+## bash와 다른 점
+
+- `&&`, `||`, 와일드카드, 명령 치환은 과제 범위가 아니어서 지원하지 않습니다.
+- 따옴표 없는 변수 값에 공백이 있어도 여러 인자로 나누지 않습니다.
+- 한 명령에 같은 방향의 리다이렉션이 여러 개면 마지막 것만 적용합니다. `echo a > p > q`는 `q`만 만듭니다.
+- heredoc 구분자를 따옴표로 감싸도 본문의 변수를 확장합니다.
+- 파이프라인 안의 `command not found` 메시지는 표준 에러가 아닌 표준 출력으로 나갑니다.
+
+## AI 활용
+
+- 파싱부: 설계 설명을 정리하는 데 ChatGPT를 사용했습니다.
+- 실행부: `fork`, `pipe`, `dup2`의 개념 학습, `bash`와의 동작 비교, README 작성에 Claude를 사용했습니다.
